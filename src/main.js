@@ -11,6 +11,7 @@ import './core/backPanelFinishes.js';
 import { declutterProps } from './core/propsDeclutter.js';
 import { decoratePanel } from './ui/panelDecor.js';
 import { withAssemblyDimensions } from './ui/reviewedPanel.js';
+import { mountManufacturingAssistant } from './ui/manufacturingAssistant.js';
 import { initConfigList, addConfigItem } from './ui/configList.js';
 import { buildRodRack } from './core/buildRodRack.js';
 import { createAnims } from './core/anims.js';
@@ -206,6 +207,7 @@ let booksCurrent = null;    // 光轴书架
 let sheetCurrent = null;    // 镀锌板书架 GLB 原型
 let sheetLoadVersion = 0; // 控制异步 GLB 载入与产品切换之间的竞态
 let panel = null;
+let manufacturingAssistant = null;
 const center = new THREE.Vector3(0, 0, 0);
 const active = () => (productKind === 'rod' ? rodCurrent : productKind === 'cart' ? cartCurrent : productKind === 'crates' ? cratesCurrent : productKind === 'woodcart' ? woodCartCurrent : productKind === 'hanger' ? hangerCurrent : (productKind === 'books' || productKind === 'table') ? booksCurrent : productKind === 'sheet' ? sheetCurrent : current);
 
@@ -1135,6 +1137,8 @@ hangerActions.onExportCsv = async () => {
 };
 
 function mountActiveProduct() {
+  manufacturingAssistant?.dispose();
+  manufacturingAssistant = null;
   if (panel && typeof panel.dispose === 'function') panel.dispose();
   panelRoot.innerHTML = '';
   hotspotLayer.style.display = productKind === 'profile' ? '' : 'none';
@@ -1191,6 +1195,15 @@ function mountActiveProduct() {
     panelRoot.appendChild(profileRoot);
     const inner = withAssemblyDimensions(createPanel(profileRoot, profileActions), profileRoot);
     decoratePanel(profileRoot, { onPrint: () => profileActions.onPrint() }); // 分区标题/行布局/打印按钮（panel.js 原封，装饰在接线层注入）
+    manufacturingAssistant = mountManufacturingAssistant(profileRoot, {
+      getConfig: () => store.get(),
+      setConfig: (patch) => store.set(patch),
+      getSnapshot: () => waitForDeliverySnapshot('profile'),
+      isCurrent: (snapshot) => productKind === 'profile' &&
+        snapshot?.revision === deliveryRevision('profile') &&
+        deliverySnapshots.get('profile') === snapshot &&
+        (!snapshot.product?.group || active()?.group === snapshot.product.group),
+    });
     const disposeInner = inner.dispose;
     inner.dispose = () => {
       disposeInner?.();
@@ -1397,6 +1410,7 @@ for (const { kind, store: s, rebuild, statsOnly, extra } of PRODUCT_SUBS) {
   s.subscribe(() => {
     if (pending && pendingBuilds.get(kind) === pending) settleDeliveryBuild(kind, pending);
     pending = queueDeliveryBuild(kind);
+    if (kind === 'profile') manufacturingAssistant?.invalidate();
     rebuildNow();
   });
 }
